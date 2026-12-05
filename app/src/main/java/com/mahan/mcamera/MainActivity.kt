@@ -27,6 +27,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import android.util.Size
 import androidx.appcompat.app.AlertDialog
+import androidx.camera.video.*
 import android.view.View
 
 class MainActivity : ComponentActivity() {
@@ -40,6 +41,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var resolutionSpinner: Spinner
     private lateinit var cameraExecutor: ExecutorService
     private var imageCapture: ImageCapture? = null
+    private var videoCapture: VideoCapture<Recorder>? = null
+    private var activeRecording: Recording? = null
+    private var videoMode = false
     private var camera: Camera? = null
     private var maxZoom = 1f
     private var exposureMin = 0
@@ -84,7 +88,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        captureButton.setOnClickListener { takePhoto() }
+        captureButton.setOnClickListener {
+            if (videoMode) toggleVideoRecording() else takePhoto()
+        }
         findViewById<View>(R.id.settingsButton).setOnClickListener { showSettings() }
         findViewById<View>(R.id.flashButton).setOnClickListener {
             torchEnabled = !torchEnabled
@@ -96,10 +102,17 @@ class MainActivity : ComponentActivity() {
             exposureSeek.isEnabled = true
         }
         findViewById<View>(R.id.modeVideo).setOnClickListener {
-            statusText.text = "VIDEO MODE"
-            Toast.makeText(this, "Video recording is not implemented in this build yet.", Toast.LENGTH_SHORT).show()
+            videoMode = true
+            captureButton.text = "●"
+            bindCameraUseCases()
+            statusText.text = "VIDEO • READY"
         }
-        findViewById<View>(R.id.modePhoto).setOnClickListener { statusText.text = "PHOTO MODE" }
+        findViewById<View>(R.id.modePhoto).setOnClickListener {
+            videoMode = false
+            captureButton.text = ""
+            bindCameraUseCases()
+            statusText.text = "PHOTO MODE"
+        }
         findViewById<View>(R.id.modePortrait).setOnClickListener {
             statusText.text = "PORTRAIT • DEPTH EFFECT UNAVAILABLE"
             Toast.makeText(this, "Portrait depth processing is not implemented yet.", Toast.LENGTH_SHORT).show()
@@ -182,13 +195,25 @@ class MainActivity : ComponentActivity() {
             else -> selectorBuilder.setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
         }
         val selector = selectorBuilder.build()
-        val capture = ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-            .setResolutionSelector(selector)
-            .build()
-        imageCapture = capture
         provider.unbindAll()
-        camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+        if (videoMode) {
+            imageCapture = null
+            val recorder = Recorder.Builder()
+                .setQualitySelector(QualitySelector.from(Quality.HIGHEST,
+                    FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
+                .build()
+            val video = VideoCapture.withOutput(recorder)
+            videoCapture = video
+            camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, video)
+        } else {
+            videoCapture = null
+            val capture = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setResolutionSelector(selector)
+                .build()
+            imageCapture = capture
+            camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+        }
         camera?.cameraInfo?.zoomState?.observe(this) { state ->
             maxZoom = state.maxZoomRatio.coerceAtLeast(1f)
             val progress = if (maxZoom <= 1f) 0 else (((state.zoomRatio - 1f) / (maxZoom - 1f)) * 100f).toInt()
@@ -232,6 +257,37 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }.setNegativeButton("Close", null).show()
+    }
+
+    private fun toggleVideoRecording() {
+        val capture = videoCapture ?: return
+        if (activeRecording != null) {
+            activeRecording?.stop()
+            statusText.text = "SAVING VIDEO"
+            captureButton.isEnabled = false
+            return
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, "MCamera_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4")
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/M-Camera")
+        }
+        val output = MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            .setContentValues(values).build()
+        activeRecording = capture.output.prepareRecording(this, output)
+            .start(ContextCompat.getMainExecutor(this)) { event ->
+                when (event) {
+                    is VideoRecordEvent.Start -> statusText.text = "RECORDING"
+                    is VideoRecordEvent.Finalize -> {
+                        activeRecording = null
+                        captureButton.isEnabled = true
+                        statusText.text = if (event.hasError()) "VIDEO ERROR" else "VIDEO SAVED"
+                        captureButton.text = "●"
+                        if (event.hasError()) Toast.makeText(this, "Video error: " + event.error, Toast.LENGTH_LONG).show()
+                        else Toast.makeText(this, "Saved to Movies/M-Camera", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
     }
 
     private fun takePhoto() {
@@ -337,6 +393,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        activeRecording?.stop()
         super.onDestroy()
         cameraExecutor.shutdown()
     }
