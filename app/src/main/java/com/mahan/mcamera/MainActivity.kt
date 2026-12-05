@@ -383,7 +383,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val labels = images.map { it.first }.toTypedArray()
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        AlertDialog.Builder(this)
             .setTitle("M-Camera Gallery")
             .setItems(labels) { _, which ->
                 val intent = Intent(Intent.ACTION_VIEW).apply {
