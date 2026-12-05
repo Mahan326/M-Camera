@@ -91,7 +91,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:text="＋"
-            android:textColor="#EFFFFFFF"
+            android:textColor="#FFFFFFFF"
             android:textSize="38sp" />
 
         <LinearLayout
