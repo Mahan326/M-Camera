@@ -1,6 +1,7 @@
 name: Android debug build
 
 on:
+  workflow_dispatch:
   push:
     branches: [ "main", "feature/native-camera-foundation" ]
   pull_request:
