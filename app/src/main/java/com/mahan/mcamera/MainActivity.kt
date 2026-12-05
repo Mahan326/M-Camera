@@ -26,7 +26,7 @@ import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import android.util.Size
-import androidx.appcompat.app.AlertDialog
+import android.app.AlertDialog
 import androidx.camera.video.*
 import android.view.View
 
@@ -74,13 +74,13 @@ class MainActivity : ComponentActivity() {
         resolutionSpinner = findViewById(R.id.resolutionSpinner)
         cameraExecutor = Executors.newSingleThreadExecutor()
 
-        val choices = listOf("MAX • camera supported", "8 MP", "4 MP", "2 MP")
+        val choices = listOf("MAX • supported", "24 MP • if supported", "12 MP • if supported", "8 MP")
         resolutionSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, choices)
         resolutionSpinner.setSelection(0)
         resolutionSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
-                val next = when (position) { 1 -> 8; 2 -> 4; 3 -> 2; else -> 0 }
+                val next = when (position) { 1 -> 24; 2 -> 12; 3 -> 8; else -> 0 }
                 if (next != selectedResolution) {
                     selectedResolution = next
                     if (camera != null) bindCameraUseCases()
@@ -102,31 +102,35 @@ class MainActivity : ComponentActivity() {
             exposureSeek.isEnabled = true
         }
         findViewById<View>(R.id.modeVideo).setOnClickListener {
-            videoMode = true
-            captureButton.text = "●"
-            bindCameraUseCases()
-            statusText.text = "VIDEO • READY"
+            try {
+                activeRecording?.stop()
+                videoMode = true
+                captureButton.text = "● REC"
+                captureButton.isEnabled = true
+                bindCameraUseCases()
+                statusText.text = "VIDEO MODE • READY"
+            } catch (error: Exception) {
+                videoMode = false
+                statusText.text = "VIDEO MODE ERROR"
+                Toast.makeText(this, error.localizedMessage ?: "Cannot start video mode", Toast.LENGTH_LONG).show()
+            }
         }
         findViewById<View>(R.id.modePhoto).setOnClickListener {
-            videoMode = false
-            captureButton.text = ""
-            bindCameraUseCases()
-            statusText.text = "PHOTO MODE"
+            try {
+                activeRecording?.stop()
+                videoMode = false
+                captureButton.text = ""
+                captureButton.isEnabled = true
+                bindCameraUseCases()
+                statusText.text = "PHOTO MODE • AUTO EXPOSURE"
+            } catch (error: Exception) {
+                statusText.text = "PHOTO MODE ERROR"
+                Toast.makeText(this, error.localizedMessage ?: "Cannot switch to photo", Toast.LENGTH_LONG).show()
+            }
         }
         findViewById<View>(R.id.modePortrait).setOnClickListener {
             statusText.text = "PORTRAIT • DEPTH EFFECT UNAVAILABLE"
             Toast.makeText(this, "Portrait depth processing is not implemented yet.", Toast.LENGTH_SHORT).show()
-        }
-        findViewById<View>(R.id.modeMore).setOnClickListener {
-            AlertDialog.Builder(this).setTitle("More modes")
-                .setItems(arrayOf("Photo", "Pro", "Video", "Portrait")) { _, which ->
-                    when (which) {
-                        0 -> statusText.text = "PHOTO MODE"
-                        1 -> statusText.text = "PRO • EXPOSURE CONTROLS ACTIVE"
-                        2 -> Toast.makeText(this, "Video recording is not implemented yet.", Toast.LENGTH_SHORT).show()
-                        3 -> Toast.makeText(this, "Portrait depth processing is not implemented yet.", Toast.LENGTH_SHORT).show()
-                    }
-                }.show()
         }
         zoomSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -189,9 +193,9 @@ class MainActivity : ComponentActivity() {
         }
         val selectorBuilder = ResolutionSelector.Builder()
         when (selectedResolution) {
+            24 -> selectorBuilder.setResolutionStrategy(ResolutionStrategy(Size(6000, 4000), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+            12 -> selectorBuilder.setResolutionStrategy(ResolutionStrategy(Size(4000, 3000), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
             8 -> selectorBuilder.setResolutionStrategy(ResolutionStrategy(Size(3264, 2448), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
-            4 -> selectorBuilder.setResolutionStrategy(ResolutionStrategy(Size(2304, 1728), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
-            2 -> selectorBuilder.setResolutionStrategy(ResolutionStrategy(Size(1600, 1200), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
             else -> selectorBuilder.setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
         }
         val selector = selectorBuilder.build()
