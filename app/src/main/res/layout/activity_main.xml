@@ -29,6 +29,7 @@
             android:background="#B8000000">
 
             <TextView
+                android:id="@+id/flashButton"
                 android:layout_width="38dp"
                 android:layout_height="wrap_content"
                 android:gravity="center"
@@ -63,6 +64,7 @@
                 android:popupBackground="#17212A" />
 
             <TextView
+                android:id="@+id/settingsButton"
                 android:layout_width="38dp"
                 android:layout_height="wrap_content"
                 android:gravity="center"
@@ -87,6 +89,8 @@
             android:letterSpacing="0.08" />
 
         <TextView
+            android:id="@+id/gridOverlay"
+            android:visibility="gone"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
@@ -202,6 +206,7 @@
             android:weightSum="5">
 
             <TextView
+                android:id="@+id/modePro"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -211,6 +216,7 @@
                 android:textSize="13sp" />
 
             <TextView
+                android:id="@+id/modeVideo"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -220,6 +226,7 @@
                 android:textSize="13sp" />
 
             <TextView
+                android:id="@+id/modePhoto"
                 android:layout_width="0dp"
                 android:layout_height="34dp"
                 android:layout_weight="1.3"
@@ -231,6 +238,7 @@
                 android:textSize="13sp" />
 
             <TextView
+                android:id="@+id/modePortrait"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -240,6 +248,7 @@
                 android:textSize="13sp" />
 
             <TextView
+                android:id="@+id/modeMore"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
