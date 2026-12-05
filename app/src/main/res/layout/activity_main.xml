@@ -1,108 +1,233 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#090D12"
-    android:fillViewport="true">
+    android:orientation="vertical"
+    android:background="#080B0F">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="#080B0F">
+
+        <androidx.camera.view.PreviewView
+            android:id="@+id/cameraPreview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            app:scaleType="fillCenter" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="18dp"
+            android:paddingBottom="14dp"
+            android:background="#99080B0F">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="M-CAMERA"
+                    android:textColor="#FFFFFF"
+                    android:textSize="17sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.12" />
+                <TextView
+                    android:id="@+id/statusText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="CAMERA ACTIVE"
+                    android:textColor="#B8F36B"
+                    android:textSize="10sp"
+                    android:letterSpacing="0.10" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:text="RES"
+                android:textColor="#B9C2CB"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <Spinner
+                android:id="@+id/resolutionSpinner"
+                android:layout_width="142dp"
+                android:layout_height="42dp"
+                android:backgroundTint="#B8F36B"
+                android:popupBackground="#17212A" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:layout_margin="16dp"
+            android:background="#99080B0F"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="6dp"
+            android:text="●  PHOTO"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:letterSpacing="0.08" />
+    </FrameLayout>
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:background="#10161D"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:paddingTop="13dp"
+        android:paddingBottom="12dp">
+
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="36dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
             <TextView
+                android:layout_width="68dp"
+                android:layout_height="wrap_content"
+                android:text="ZOOM"
+                android:textColor="#AAB5BF"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.10" />
+            <SeekBar
+                android:id="@+id/zoomSeek"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="M / CAMERA"
-                android:textColor="#F3F6F8"
-                android:textSize="20sp"
+                android:max="100"
+                android:progressTint="#B8F36B"
+                android:thumbTint="#B8F36B" />
+            <TextView
+                android:id="@+id/zoomValue"
+                android:layout_width="48dp"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:text="1.0x"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView
+                android:layout_width="68dp"
+                android:layout_height="wrap_content"
+                android:text="EXPOSURE"
+                android:textColor="#AAB5BF"
+                android:textSize="10sp"
                 android:textStyle="bold"
-                android:letterSpacing="0.12" />
-            <TextView
-                android:id="@+id/statusText"
-                android:layout_width="wrap_content"
+                android:letterSpacing="0.04" />
+            <SeekBar
+                android:id="@+id/exposureSeek"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:text="READY"
-                android:textColor="#B8F36B"
-                android:textSize="11sp"
-                android:letterSpacing="0.14" />
+                android:layout_weight="1"
+                android:progressTint="#B8F36B"
+                android:thumbTint="#B8F36B" />
+            <TextView
+                android:id="@+id/exposureValue"
+                android:layout_width="62dp"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:text="0.0 EV"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
         </LinearLayout>
-        <FrameLayout
+
+        <View
             android:layout_width="match_parent"
-            android:layout_height="380dp"
-            android:minHeight="300dp"
+            android:layout_height="1dp"
             android:layout_marginTop="8dp"
-            android:layout_marginBottom="12dp"
-            android:background="#151D25">
-            <androidx.camera.view.PreviewView
-                android:id="@+id/cameraPreview"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                app:scaleType="fillCenter" />
+            android:layout_marginBottom="10dp"
+            android:background="#29333D" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="82dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/galleryButton"
+                android:layout_width="58dp"
+                android:layout_height="58dp"
+                android:backgroundTint="#26333F"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="▧"
+                android:textColor="#FFFFFF"
+                android:textSize="25sp"
+                android:contentDescription="Open M-Camera gallery" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <Button
+                android:id="@+id/captureButton"
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                android:background="@drawable/bg_shutter"
+                android:backgroundTint="@null"
+                android:insetLeft="0dp"
+                android:insetRight="0dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text=""
+                android:contentDescription="Take photo" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="top|start"
-                android:layout_margin="12dp"
-                android:background="#99090D12"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="6dp"
-                android:text="PHOTO • AUTO"
-                android:textColor="#F3F6F8"
-                android:textSize="11sp" />
-        </FrameLayout>
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ZOOM" android:textColor="#AAB5BF" android:textSize="12sp" />
-            <SeekBar android:id="@+id/zoomSeek" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="100" android:progressTint="#B8F36B" android:thumbTint="#B8F36B" />
-            <TextView android:id="@+id/zoomValue" android:layout_width="48dp" android:layout_height="wrap_content" android:text="1.0x" android:textColor="#F3F6F8" android:gravity="end" />
+                android:layout_width="58dp"
+                android:layout_height="58dp"
+                android:gravity="center"
+                android:text="8M"
+                android:textColor="#B8F36B"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:background="#26333F" />
         </LinearLayout>
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="EXPOSURE" android:textColor="#AAB5BF" android:textSize="12sp" />
-            <SeekBar android:id="@+id/exposureSeek" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:progressTint="#B8F36B" android:thumbTint="#B8F36B" />
-            <TextView android:id="@+id/exposureValue" android:layout_width="62dp" android:layout_height="wrap_content" android:text="0.0 EV" android:textColor="#F3F6F8" android:gravity="end" />
-        </LinearLayout>
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="PHOTO RESOLUTION (CAMERA WILL USE THE CLOSEST SUPPORTED SIZE)" android:textColor="#8996A3" android:textSize="10sp" />
-        <Spinner android:id="@+id/resolutionSpinner" android:layout_width="match_parent" android:layout_height="48dp" android:backgroundTint="#B8F36B" />
-        <Button
-            android:id="@+id/captureButton"
-            android:layout_width="match_parent"
-            android:layout_height="60dp"
-            android:layout_marginTop="10dp"
-            android:backgroundTint="#B8F36B"
-            android:text="CAPTURE"
-            android:textColor="#10160A"
-            android:textStyle="bold"
-            android:textSize="15sp" />
-        <Button
-            android:id="@+id/galleryButton"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="6dp"
-            android:backgroundTint="#263441"
-            android:text="OPEN M-CAMERA GALLERY"
-            android:textColor="#F3F6F8" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
             android:gravity="center"
-            android:text="TAP PREVIEW TO FOCUS • M-CAMERA 0.2.0"
-            android:textColor="#66727E"
-            android:textSize="10sp"
-            android:letterSpacing="0.05" />
+            android:layout_marginTop="2dp"
+            android:text="M-CAMERA  •  TAP PREVIEW TO FOCUS"
+            android:textColor="#77838E"
+            android:textSize="9sp"
+            android:letterSpacing="0.10" />
     </LinearLayout>
-</ScrollView>
+</LinearLayout>
