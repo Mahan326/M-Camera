@@ -36,8 +36,19 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
-      - name: Upload APK
+      - name: Name APK with app version
+        id: apk_version
+        run: |
+          VERSION_NAME=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          if [ -z "$VERSION_NAME" ]; then
+            echo "Could not read versionName from app/build.gradle.kts"
+            exit 1
+          fi
+          cp app/build/outputs/apk/debug/app-debug.apk "M-Camera-v${VERSION_NAME}.apk"
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload versioned APK
         uses: actions/upload-artifact@v4
         with:
-          name: M-Camera-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: M-Camera-v${{ steps.apk_version.outputs.name }}
+          path: M-Camera-v${{ steps.apk_version.outputs.name }}.apk
