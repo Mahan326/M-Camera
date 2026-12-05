@@ -2,37 +2,48 @@ package com.mahan.mcamera
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import android.widget.Button
-import android.widget.TextView
-import android.widget.Toast
+import android.view.MotionEvent
+import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.Preview
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.core.*
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import android.util.Size
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var captureButton: Button
     private lateinit var statusText: TextView
+    private lateinit var zoomSeek: SeekBar
+    private lateinit var zoomValue: TextView
+    private lateinit var exposureSeek: SeekBar
+    private lateinit var exposureValue: TextView
+    private lateinit var resolutionSpinner: Spinner
     private lateinit var cameraExecutor: ExecutorService
     private var imageCapture: ImageCapture? = null
+    private var camera: Camera? = null
+    private var maxZoom = 1f
+    private var exposureMin = 0
+    private var exposureMax = 0
+    private var selectedResolution = 8
 
     private val cameraPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -48,9 +59,63 @@ class MainActivity : ComponentActivity() {
         previewView = findViewById(R.id.cameraPreview)
         captureButton = findViewById(R.id.captureButton)
         statusText = findViewById(R.id.statusText)
+        zoomSeek = findViewById(R.id.zoomSeek)
+        zoomValue = findViewById(R.id.zoomValue)
+        exposureSeek = findViewById(R.id.exposureSeek)
+        exposureValue = findViewById(R.id.exposureValue)
+        resolutionSpinner = findViewById(R.id.resolutionSpinner)
         cameraExecutor = Executors.newSingleThreadExecutor()
 
+        val choices = listOf("8 MP • best available", "4 MP • balanced", "2 MP • smaller file")
+        resolutionSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, choices)
+        resolutionSpinner.setSelection(0)
+        resolutionSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                val next = when (position) { 1 -> 4; 2 -> 2; else -> 8 }
+                if (next != selectedResolution) {
+                    selectedResolution = next
+                    if (camera != null) bindCameraUseCases()
+                }
+            }
+        }
+
         captureButton.setOnClickListener { takePhoto() }
+        zoomSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val ratio = 1f + (maxZoom - 1f) * progress / 100f
+                    camera?.cameraControl?.setZoomRatio(ratio)
+                    zoomValue.text = String.format(Locale.US, "%.1fx", ratio)
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        exposureSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser && exposureMax > exposureMin) {
+                    val index = exposureMin + progress
+                    camera?.cameraControl?.setExposureCompensationIndex(index)
+                    exposureValue.text = String.format(Locale.US, "%+.1f EV", index * (camera?.cameraInfo?.exposureState?.exposureCompensationStep?.toFloat() ?: 1f))
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        previewView.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_UP) {
+                val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+                val action = FocusMeteringAction.Builder(point)
+                    .setAutoCancelDuration(3, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
+                camera?.cameraControl?.startFocusAndMetering(action)
+            }
+            true
+        }
+
+        findViewById<Button>(R.id.galleryButton).setOnClickListener { showGallery() }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
@@ -60,24 +125,9 @@ class MainActivity : ComponentActivity() {
     private fun startCamera() {
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
-            val provider = providerFuture.get()
-            val preview = Preview.Builder().build().also {
-                it.setSurfaceProvider(previewView.surfaceProvider)
-            }
-            val captureUseCase = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                .build()
-            imageCapture = captureUseCase
-
             try {
-                provider.unbindAll()
-                provider.bindToLifecycle(
-                    this,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
-                    preview,
-                    captureUseCase
-                )
-                statusText.text = "CAMERA ACTIVE"
+                providerFuture.get().unbindAll()
+                bindCameraUseCases()
             } catch (error: Exception) {
                 statusText.text = "CAMERA ERROR"
                 Toast.makeText(this, error.localizedMessage ?: "Could not start camera", Toast.LENGTH_LONG).show()
@@ -85,27 +135,66 @@ class MainActivity : ComponentActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+    private fun bindCameraUseCases() {
+        val provider = ProcessCameraProvider.getInstance(this).get()
+        val preview = Preview.Builder().build().also {
+            it.setSurfaceProvider(previewView.surfaceProvider)
+        }
+        val targetSize = when (selectedResolution) {
+            4 -> Size(2304, 1728)
+            2 -> Size(1600, 1200)
+            else -> Size(3264, 2448)
+        }
+        val selector = ResolutionSelector.Builder()
+            .setResolutionStrategy(
+                ResolutionStrategy(targetSize, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
+            ).build()
+        val capture = ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setResolutionSelector(selector)
+            .build()
+        imageCapture = capture
+        provider.unbindAll()
+        camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+        camera?.cameraInfo?.zoomState?.observe(this) { state ->
+            maxZoom = state.maxZoomRatio.coerceAtLeast(1f)
+            val progress = if (maxZoom <= 1f) 0 else (((state.zoomRatio - 1f) / (maxZoom - 1f)) * 100f).toInt()
+            if (!zoomSeek.isPressed) zoomSeek.progress = progress
+            zoomValue.text = String.format(Locale.US, "%.1fx", state.zoomRatio)
+        }
+        val exposure = camera?.cameraInfo?.exposureState
+        if (exposure?.isExposureCompensationSupported == true) {
+            exposureMin = exposure.exposureCompensationRange.lower
+            exposureMax = exposure.exposureCompensationRange.upper
+            exposureSeek.max = exposureMax - exposureMin
+            exposureSeek.progress = (exposure.exposureCompensationIndex - exposureMin).coerceIn(0, exposureSeek.max)
+            exposureSeek.isEnabled = exposureMax > exposureMin
+            exposureValue.text = "0.0 EV"
+        } else {
+            exposureMin = 0
+            exposureMax = 0
+            exposureSeek.max = 0
+            exposureSeek.isEnabled = false
+            exposureValue.text = "Not supported"
+        }
+        statusText.text = "CAMERA ACTIVE"
+    }
+
     private fun takePhoto() {
         val capture = imageCapture ?: return
         captureButton.isEnabled = false
         statusText.text = "CAPTURING"
-
         val tempFile = File.createTempFile("mcamera_", ".jpg", cacheDir)
         val options = ImageCapture.OutputFileOptions.Builder(tempFile).build()
-
         capture.takePicture(options, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                 try {
-                    val bitmapOptions = BitmapFactory.Options().apply { inMutable = true }
-                    val bitmap = BitmapFactory.decodeFile(tempFile.absolutePath, bitmapOptions)
+                    val bitmap = BitmapFactory.decodeFile(tempFile.absolutePath)
                         ?: throw IllegalStateException("Could not decode captured image")
-
-                    // Native enhancement is intentionally subtle in this first build.
                     NativeImageProcessor.enhanceBitmap(bitmap)
                     saveToGallery(bitmap)
                     bitmap.recycle()
                     tempFile.delete()
-
                     runOnUiThread {
                         statusText.text = "PHOTO SAVED"
                         captureButton.isEnabled = true
@@ -120,7 +209,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-
             override fun onError(exception: ImageCaptureException) {
                 tempFile.delete()
                 runOnUiThread {
@@ -142,17 +230,13 @@ class MainActivity : ComponentActivity() {
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
         }
-
         val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ?: throw IllegalStateException("Could not create gallery entry")
-
         try {
             contentResolver.openOutputStream(uri)?.use { stream ->
-                if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, stream)) {
+                if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, stream))
                     throw IllegalStateException("Could not encode JPEG")
-                }
             } ?: throw IllegalStateException("Could not open gallery output")
-
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val completed = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
                 contentResolver.update(uri, completed, null, null)
@@ -161,6 +245,41 @@ class MainActivity : ComponentActivity() {
             contentResolver.delete(uri, null, null)
             throw error
         }
+    }
+
+    private fun showGallery() {
+        val images = mutableListOf<Pair<String, Uri>>()
+        val projection = arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media._ID)
+        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?" else null
+        val args = if (selection != null) arrayOf("Pictures/M-Camera%") else null
+        contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, selection, args,
+            "${MediaStore.Images.Media.DATE_ADDED} DESC"
+        )?.use { cursor ->
+            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            while (cursor.moveToNext() && images.size < 40) {
+                val uri = Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cursor.getLong(idCol).toString())
+                images.add(cursor.getString(nameCol) to uri)
+            }
+        }
+        if (images.isEmpty()) {
+            Toast.makeText(this, "No M-Camera photos yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = images.map { it.first }.toTypedArray()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("M-Camera Gallery")
+            .setItems(labels) { _, which ->
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(images[which].second, "image/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(intent)
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     override fun onDestroy() {
