@@ -26,6 +26,8 @@ import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import android.util.Size
+import androidx.appcompat.app.AlertDialog
+import android.view.View
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
@@ -42,7 +44,10 @@ class MainActivity : ComponentActivity() {
     private var maxZoom = 1f
     private var exposureMin = 0
     private var exposureMax = 0
-    private var selectedResolution = 8
+    private var selectedResolution = 0
+    private var torchEnabled = false
+    private var jpegQuality = 97
+    private var showGrid = false
 
     private val cameraPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -65,13 +70,13 @@ class MainActivity : ComponentActivity() {
         resolutionSpinner = findViewById(R.id.resolutionSpinner)
         cameraExecutor = Executors.newSingleThreadExecutor()
 
-        val choices = listOf("8 MP • best available", "4 MP • balanced", "2 MP • smaller file")
+        val choices = listOf("MAX • camera supported", "8 MP", "4 MP", "2 MP")
         resolutionSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, choices)
         resolutionSpinner.setSelection(0)
         resolutionSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
-                val next = when (position) { 1 -> 4; 2 -> 2; else -> 8 }
+                val next = when (position) { 1 -> 8; 2 -> 4; 3 -> 2; else -> 0 }
                 if (next != selectedResolution) {
                     selectedResolution = next
                     if (camera != null) bindCameraUseCases()
@@ -80,6 +85,36 @@ class MainActivity : ComponentActivity() {
         }
 
         captureButton.setOnClickListener { takePhoto() }
+        findViewById<View>(R.id.settingsButton).setOnClickListener { showSettings() }
+        findViewById<View>(R.id.flashButton).setOnClickListener {
+            torchEnabled = !torchEnabled
+            camera?.cameraControl?.enableTorch(torchEnabled)
+            (it as TextView).text = if (torchEnabled) "⚡ ON" else "ϟ"
+        }
+        findViewById<View>(R.id.modePro).setOnClickListener {
+            statusText.text = "PRO • EXPOSURE CONTROLS ACTIVE"
+            exposureSeek.isEnabled = true
+        }
+        findViewById<View>(R.id.modeVideo).setOnClickListener {
+            statusText.text = "VIDEO MODE"
+            Toast.makeText(this, "Video recording is not implemented in this build yet.", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<View>(R.id.modePhoto).setOnClickListener { statusText.text = "PHOTO MODE" }
+        findViewById<View>(R.id.modePortrait).setOnClickListener {
+            statusText.text = "PORTRAIT • DEPTH EFFECT UNAVAILABLE"
+            Toast.makeText(this, "Portrait depth processing is not implemented yet.", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<View>(R.id.modeMore).setOnClickListener {
+            AlertDialog.Builder(this).setTitle("More modes")
+                .setItems(arrayOf("Photo", "Pro", "Video", "Portrait")) { _, which ->
+                    when (which) {
+                        0 -> statusText.text = "PHOTO MODE"
+                        1 -> statusText.text = "PRO • EXPOSURE CONTROLS ACTIVE"
+                        2 -> Toast.makeText(this, "Video recording is not implemented yet.", Toast.LENGTH_SHORT).show()
+                        3 -> Toast.makeText(this, "Portrait depth processing is not implemented yet.", Toast.LENGTH_SHORT).show()
+                    }
+                }.show()
+        }
         zoomSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
@@ -139,15 +174,14 @@ class MainActivity : ComponentActivity() {
         val preview = Preview.Builder().build().also {
             it.setSurfaceProvider(previewView.surfaceProvider)
         }
-        val targetSize = when (selectedResolution) {
-            4 -> Size(2304, 1728)
-            2 -> Size(1600, 1200)
-            else -> Size(3264, 2448)
+        val selectorBuilder = ResolutionSelector.Builder()
+        when (selectedResolution) {
+            8 -> selectorBuilder.setResolutionStrategy(ResolutionStrategy(Size(3264, 2448), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+            4 -> selectorBuilder.setResolutionStrategy(ResolutionStrategy(Size(2304, 1728), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+            2 -> selectorBuilder.setResolutionStrategy(ResolutionStrategy(Size(1600, 1200), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+            else -> selectorBuilder.setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
         }
-        val selector = ResolutionSelector.Builder()
-            .setResolutionStrategy(
-                ResolutionStrategy(targetSize, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
-            ).build()
+        val selector = selectorBuilder.build()
         val capture = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
             .setResolutionSelector(selector)
@@ -177,6 +211,27 @@ class MainActivity : ComponentActivity() {
             exposureValue.text = "Not supported"
         }
         statusText.text = "CAMERA ACTIVE"
+    }
+
+    private fun showSettings() {
+        val options = arrayOf("JPEG quality: $jpegQuality%", "Composition grid: " + if (showGrid) "ON" else "OFF", "Reset zoom")
+        AlertDialog.Builder(this).setTitle("Camera settings").setItems(options) { _, which ->
+            when (which) {
+                0 -> AlertDialog.Builder(this).setTitle("JPEG quality")
+                    .setSingleChoiceItems(arrayOf("95%", "97%", "100%"), when (jpegQuality) { 95 -> 0; 97 -> 1; else -> 2 }) { dialog, selected ->
+                        jpegQuality = listOf(95, 97, 100)[selected]
+                        dialog.dismiss()
+                    }.setNegativeButton("Cancel", null).show()
+                1 -> {
+                    showGrid = !showGrid
+                    findViewById<TextView>(R.id.gridOverlay).visibility = if (showGrid) View.VISIBLE else View.GONE
+                }
+                2 -> {
+                    zoomSeek.progress = 0
+                    camera?.cameraControl?.setZoomRatio(1f)
+                }
+            }
+        }.setNegativeButton("Close", null).show()
     }
 
     private fun takePhoto() {
@@ -233,7 +288,7 @@ class MainActivity : ComponentActivity() {
             ?: throw IllegalStateException("Could not create gallery entry")
         try {
             contentResolver.openOutputStream(uri)?.use { stream ->
-                if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, stream))
+                if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, jpegQuality, stream))
                     throw IllegalStateException("Could not encode JPEG")
             } ?: throw IllegalStateException("Could not open gallery output")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
