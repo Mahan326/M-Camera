@@ -496,15 +496,7 @@ coding="utf-8"?>
                 android:textColor="#FFFFFF"
                 android:textSize="13sp" />
 
-            <TextView
-                android:id="@+id/modeMore"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:text="More"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+            
         </LinearLayout>
 
         <LinearLayout
