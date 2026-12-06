@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import androidx.camera.camera2.interop.Camera2CameraInfo
@@ -44,6 +45,20 @@ class MainActivity : ComponentActivity() {
     private lateinit var exposureSeek: SeekBar
     private lateinit var exposureValue: TextView
     private lateinit var resolutionSpinner: Spinner
+    private lateinit var processingOverlay: View
+    private lateinit var processingImage: ImageView
+    private lateinit var processingStatus: TextView
+    private lateinit var processingTimer: TextView
+    private var processingStartedAt = 0L
+    private val processingTicker = object : Runnable {
+        override fun run() {
+            if (processingStartedAt > 0L) {
+                val elapsed = (SystemClock.elapsedRealtime() - processingStartedAt).coerceAtLeast(0L) / 1000.0
+                processingTimer.text = String.format(Locale.US, "%.1f s", elapsed)
+                uiHandler.postDelayed(this, 100L)
+            }
+        }
+    }
     private lateinit var cameraExecutor: ExecutorService
     private var imageCapture: ImageCapture? = null
     private var videoCapture: VideoCapture<Recorder>? = null
@@ -93,6 +108,10 @@ class MainActivity : ComponentActivity() {
         exposureSeek.visibility = View.GONE
         exposureValue.visibility = View.GONE
         resolutionSpinner = findViewById(R.id.resolutionSpinner)
+        processingOverlay = findViewById(R.id.processingOverlay)
+        processingImage = findViewById(R.id.processingImage)
+        processingStatus = findViewById(R.id.processingStatus)
+        processingTimer = findViewById(R.id.processingTimer)
         cameraExecutor = Executors.newSingleThreadExecutor()
 
         resolutionSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Detecting camera sizes…"))
@@ -410,39 +429,90 @@ class MainActivity : ComponentActivity() {
     private fun takePhoto() {
         val capture = imageCapture ?: return
         captureButton.isEnabled = false
-        statusText.text = "CAPTURING"
+        statusText.text = "CAPTURING PHOTO"
         val tempFile = File.createTempFile("mcamera_", ".jpg", cacheDir)
         val options = ImageCapture.OutputFileOptions.Builder(tempFile).build()
         capture.takePicture(options, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                var bitmap: android.graphics.Bitmap? = null
+                var previewBitmap: android.graphics.Bitmap? = null
                 try {
-                    val bitmap = BitmapFactory.decodeFile(tempFile.absolutePath)
+                    bitmap = BitmapFactory.decodeFile(tempFile.absolutePath)
                         ?: throw IllegalStateException("Could not decode captured image")
-                    ImageEnhancementEngine.process(bitmap)
                     val capturedWidth = bitmap.width
                     val capturedHeight = bitmap.height
                     val capturedMp = capturedWidth.toLong() * capturedHeight / 1_000_000.0
-                    saveToGallery(bitmap)
-                    bitmap.recycle()
-                    tempFile.delete()
+                    val scale = minOf(1.0, 1280.0 / maxOf(capturedWidth, capturedHeight))
+                    previewBitmap = android.graphics.Bitmap.createScaledBitmap(
+                        bitmap,
+                        (capturedWidth * scale).toInt().coerceAtLeast(1),
+                        (capturedHeight * scale).toInt().coerceAtLeast(1),
+                        true
+                    )
                     runOnUiThread {
-                        statusText.text = String.format(Locale.US, "PHOTO SAVED • %.1f MP (%d×%d)", capturedMp, capturedWidth, capturedHeight)
+                        processingImage.setImageBitmap(previewBitmap)
+                        processingStatus.text = "ORIGINAL CAPTURED • ENHANCING"
+                        processingTimer.text = "0.0 s"
+                        processingOverlay.visibility = View.VISIBLE
+                        processingStartedAt = SystemClock.elapsedRealtime()
+                        uiHandler.removeCallbacks(processingTicker)
+                        uiHandler.post(processingTicker)
+                        statusText.text = "PROCESSING PHOTO"
+                    }
+
+                    // Keep the untouched camera JPEG as a separate gallery file.
+                    saveToGallery(bitmap, "Original")
+                    val success = ImageEnhancementEngine.process(bitmap)
+                    if (!success) throw IllegalStateException("Enhancement engine failed; original photo was preserved")
+                    saveToGallery(bitmap, "Enhanced")
+
+                    val elapsed = (SystemClock.elapsedRealtime() - processingStartedAt).coerceAtLeast(0L) / 1000.0
+                    val finalPreview = android.graphics.Bitmap.createScaledBitmap(
+                        bitmap,
+                        previewBitmap.width,
+                        previewBitmap.height,
+                        true
+                    )
+                    runOnUiThread {
+                        uiHandler.removeCallbacks(processingTicker)
+                        processingStartedAt = 0L
+                        processingImage.setImageBitmap(finalPreview)
+                        processingStatus.text = "ENHANCEMENT COMPLETE"
+                        processingTimer.text = String.format(Locale.US, "Processing time: %.2f seconds", elapsed)
+                        statusText.text = String.format(Locale.US, "SAVED • %.1f MP", capturedMp)
                         findViewById<TextView>(R.id.resolutionLabel).text = String.format(Locale.US, "%.1fMP", capturedMp)
                         captureButton.isEnabled = true
-                        Toast.makeText(this@MainActivity, "Saved to Pictures/M-Camera", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, "Original and enhanced photos saved to Pictures/M-Camera", Toast.LENGTH_LONG).show()
+                        uiHandler.postDelayed({
+                            processingOverlay.visibility = View.GONE
+                            processingImage.setImageDrawable(null)
+                            if (previewBitmap !== bitmap && !previewBitmap.isRecycled) previewBitmap.recycle()
+                            if (!finalPreview.isRecycled) finalPreview.recycle()
+                        }, 1800L)
                     }
                 } catch (error: Exception) {
-                    tempFile.delete()
                     runOnUiThread {
-                        statusText.text = "SAVE ERROR"
+                        uiHandler.removeCallbacks(processingTicker)
+                        processingStartedAt = 0L
+                        processingStatus.text = "PROCESSING FAILED"
+                        processingTimer.text = error.localizedMessage ?: "Unknown error"
+                        statusText.text = "PHOTO ERROR"
                         captureButton.isEnabled = true
+                        uiHandler.postDelayed({ processingOverlay.visibility = View.GONE }, 2500L)
                         Toast.makeText(this@MainActivity, error.localizedMessage ?: "Photo processing failed", Toast.LENGTH_LONG).show()
                     }
+                } finally {
+                    tempFile.delete()
+                    bitmap?.recycle()
                 }
             }
+
             override fun onError(exception: ImageCaptureException) {
                 tempFile.delete()
                 runOnUiThread {
+                    uiHandler.removeCallbacks(processingTicker)
+                    processingStartedAt = 0L
+                    processingOverlay.visibility = View.GONE
                     statusText.text = "CAPTURE ERROR"
                     captureButton.isEnabled = true
                     Toast.makeText(this@MainActivity, exception.message ?: "Capture failed", Toast.LENGTH_LONG).show()
@@ -451,8 +521,9 @@ class MainActivity : ComponentActivity() {
         })
     }
 
-    private fun saveToGallery(bitmap: android.graphics.Bitmap) {
-        val filename = "MCamera_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"
+    private fun saveToGallery(bitmap: android.graphics.Bitmap, suffix: String) {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+        val filename = "MCamera_" + stamp + "_" + suffix + ".jpg"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, filename)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -516,6 +587,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         activeRecording?.stop()
         uiHandler.removeCallbacks(recordingTicker)
+        uiHandler.removeCallbacks(processingTicker)
         super.onDestroy()
         cameraExecutor.shutdown()
     }

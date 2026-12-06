@@ -10,11 +10,9 @@ import org.opencv.imgproc.Imgproc
 import org.opencv.photo.Photo
 
 /**
- * Seam-safe offline enhancement.
- *
- * Every tile reads from an immutable source image and writes to a separate
- * destination image. This prevents already-processed neighboring tiles from
- * contaminating later tiles. A generous overlap reduces edge artifacts.
+ * Offline photographic enhancement pipeline.
+ * Tiles are read from the immutable source with enough overlap for the
+ * denoiser's search window; only each tile's central region is copied out.
  */
 object ImageEnhancementEngine {
     @Volatile private var initialized = false
@@ -28,19 +26,17 @@ object ImageEnhancementEngine {
 
     fun process(bitmap: Bitmap): Boolean {
         if (!ensureOpenCv()) return NativeImageProcessor.enhanceBitmap(bitmap)
-
         val source = Mat()
         val output = Mat()
-        Utils.bitmapToMat(bitmap, source)
-        source.copyTo(output)
-
-        val tileCore = 768
-        val overlap = 96
         try {
+            Utils.bitmapToMat(bitmap, source)
+            source.copyTo(output)
+            val tileCore = 640
+            val overlap = 112
             var y = 0
             while (y < source.rows()) {
-                var x = 0
                 val coreHeight = minOf(tileCore, source.rows() - y)
+                var x = 0
                 while (x < source.cols()) {
                     val coreWidth = minOf(tileCore, source.cols() - x)
                     val left = maxOf(0, x - overlap)
@@ -50,33 +46,29 @@ object ImageEnhancementEngine {
                     val patch = source.submat(Rect(left, top, right - left, bottom - top))
                     val rgb = Mat()
                     val denoised = Mat()
-                    val blurred = Mat()
-                    val sharpened = Mat()
+                    val smooth = Mat()
+                    val detail = Mat()
                     val rgba = Mat()
                     try {
                         Imgproc.cvtColor(patch, rgb, Imgproc.COLOR_RGBA2RGB)
-                        // Mild denoising; avoid aggressive smoothing of fine details.
-                        Photo.fastNlMeansDenoisingColored(rgb, denoised, 2f, 2f, 7, 21)
-                        Imgproc.GaussianBlur(denoised, blurred, org.opencv.core.Size(0.0, 0.0), 0.8)
-                        Core.addWeighted(denoised, 1.08, blurred, -0.08, 0.0, sharpened)
-                        Imgproc.cvtColor(sharpened, rgba, Imgproc.COLOR_RGB2RGBA)
-
-                        val cropX = x - left
-                        val cropY = y - top
-                        val processedCore = rgba.submat(Rect(cropX, cropY, coreWidth, coreHeight))
+                        // Stronger chroma/luma denoising for low-light JPEGs.
+                        Photo.fastNlMeansDenoisingColored(rgb, denoised, 4.5f, 4.0f, 7, 21)
+                        // Multi-scale restrained detail recovery; avoids aggressive halos.
+                        Imgproc.GaussianBlur(denoised, smooth, org.opencv.core.Size(0.0, 0.0), 1.15)
+                        Core.addWeighted(denoised, 1.18, smooth, -0.18, 0.0, detail)
+                        Imgproc.cvtColor(detail, rgba, Imgproc.COLOR_RGB2RGBA)
+                        val core = rgba.submat(Rect(x - left, y - top, coreWidth, coreHeight))
                         val destination = output.submat(Rect(x, y, coreWidth, coreHeight))
-                        try {
-                            processedCore.copyTo(destination)
-                        } finally {
-                            processedCore.release()
+                        try { core.copyTo(destination) } finally {
+                            core.release()
                             destination.release()
                         }
                     } finally {
                         patch.release()
                         rgb.release()
                         denoised.release()
-                        blurred.release()
-                        sharpened.release()
+                        smooth.release()
+                        detail.release()
                         rgba.release()
                     }
                     x += coreWidth
@@ -85,8 +77,7 @@ object ImageEnhancementEngine {
             }
             Utils.matToBitmap(output, bitmap)
             return true
-        } catch (error: Throwable) {
-            // Preserve the original image if native processing fails.
+        } catch (_: Throwable) {
             return false
         } finally {
             source.release()

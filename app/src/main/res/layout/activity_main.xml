@@ -138,6 +138,71 @@
                 android:textStyle="bold"
                 android:letterSpacing="0.08" />
         </LinearLayout>
+        <FrameLayout
+            android:id="@+id/processingOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone"
+            android:background="#F008111B"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/processingImage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitCenter"
+                android:contentDescription="Captured photo being enhanced" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:orientation="vertical"
+                android:paddingStart="24dp"
+                android:paddingEnd="24dp"
+                android:paddingTop="22dp"
+                android:paddingBottom="28dp"
+                android:background="#F20A1724">
+
+                <TextView
+                    android:id="@+id/processingStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="PHOTO CAPTURED • ENHANCING"
+                    android:textColor="#55E2D0"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.08" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="7dp"
+                    android:text="Offline image engine"
+                    android:textColor="#EAF2F8"
+                    android:textSize="15sp" />
+
+                <ProgressBar
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="5dp"
+                    android:layout_marginTop="14dp"
+                    android:indeterminate="true"
+                    android:indeterminateTint="#37D6C0"
+                    android:progressTint="#37D6C0" />
+
+                <TextView
+                    android:id="@+id/processingTimer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="0.0 s"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </FrameLayout>
     </FrameLayout>
 
     <LinearLayout
