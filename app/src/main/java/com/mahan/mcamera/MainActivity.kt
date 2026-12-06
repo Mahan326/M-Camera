@@ -361,7 +361,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showSettings() {
-        val options = arrayOf("JPEG quality: $jpegQuality%", "Composition grid: " + if (showGrid) "ON" else "OFF", "Reset zoom")
+        val aiInstalled = NafNetModelInstaller.installedModel(this) != null
+        val options = arrayOf(
+            "JPEG quality: $jpegQuality%",
+            "Composition grid: " + if (showGrid) "ON" else "OFF",
+            "Reset zoom",
+            if (aiInstalled) "NAFNet AI denoiser: INSTALLED" else "Download NAFNet AI denoiser (about 108 MB)"
+        )
         AlertDialog.Builder(this).setTitle("Camera settings").setItems(options) { _, which ->
             when (which) {
                 0 -> AlertDialog.Builder(this).setTitle("JPEG quality")
@@ -377,8 +383,51 @@ class MainActivity : ComponentActivity() {
                     zoomSeek.progress = 0
                     camera?.cameraControl?.setZoomRatio(1f)
                 }
+                3 -> {
+                    if (aiInstalled) {
+                        AlertDialog.Builder(this)
+                            .setTitle("NAFNet AI denoiser")
+                            .setMessage("The offline model is installed. AI denoising is enabled for photos up to 12 MP to limit memory use. Larger photos continue using the standard processing path.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    } else {
+                        AlertDialog.Builder(this)
+                            .setTitle("Download AI model?")
+                            .setMessage("Downloads the NAFNet SIDD model (about 108 MB). The file is SHA-256 verified before installation. After installation, photo denoising runs offline.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Download") { _, _ -> downloadNafNetModel() }
+                            .show()
+                    }
+                }
             }
         }.setNegativeButton("Close", null).show()
+    }
+
+    private fun downloadNafNetModel() {
+        captureButton.isEnabled = false
+        statusText.text = "DOWNLOADING AI MODEL"
+        Toast.makeText(this, "Downloading NAFNet model…", Toast.LENGTH_SHORT).show()
+        cameraExecutor.execute {
+            try {
+                val model = NafNetModelInstaller.install(this) { downloaded, total ->
+                    val percent = if (total > 0L) (downloaded * 100L / total).toInt() else 0
+                    runOnUiThread {
+                        statusText.text = "AI MODEL $percent%"
+                    }
+                }
+                runOnUiThread {
+                    captureButton.isEnabled = true
+                    statusText.text = "NAFNET AI READY"
+                    Toast.makeText(this, "AI model installed and verified.", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    captureButton.isEnabled = true
+                    statusText.text = "AI MODEL DOWNLOAD FAILED"
+                    Toast.makeText(this, error.localizedMessage ?: "AI model download failed", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     private fun toggleVideoRecording() {
@@ -462,7 +511,19 @@ class MainActivity : ComponentActivity() {
 
                     // Keep the untouched camera JPEG as a separate gallery file.
                     saveToGallery(bitmap, "Original")
-                    val success = ImageEnhancementEngine.process(bitmap, this@MainActivity)
+                    val aiModel = NafNetModelInstaller.installedModel(this@MainActivity)
+                    val useNafNet = aiModel != null &&
+                        capturedWidth.toLong() * capturedHeight.toLong() <= 12_000_000L
+                    val success = if (useNafNet) {
+                        runOnUiThread { processingStatus.text = "NAFNET AI DENOISING" }
+                        NafNetDenoiser.denoise(bitmap, aiModel!!)
+                        true
+                    } else {
+                        if (aiModel != null) {
+                            runOnUiThread { processingStatus.text = "STANDARD PROCESSING • IMAGE TOO LARGE FOR AI MEMORY LIMIT" }
+                        }
+                        ImageEnhancementEngine.process(bitmap, this@MainActivity)
+                    }
                     if (!success) throw IllegalStateException("Enhancement engine failed; original photo was preserved")
                     saveToGallery(bitmap, "Enhanced")
 
