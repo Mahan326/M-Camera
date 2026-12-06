@@ -158,6 +158,8 @@ class MainActivity : ComponentActivity() {
             statusText.text = "PORTRAIT • DEPTH EFFECT NOT AVAILABLE YET"
             Toast.makeText(this, "Portrait depth effect is not implemented yet.", Toast.LENGTH_SHORT).show()
         }
+        selectMode(findViewById(R.id.modePhoto))
+
         zoomSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
