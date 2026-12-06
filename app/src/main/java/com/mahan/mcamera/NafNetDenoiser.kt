@@ -23,7 +23,7 @@ object NafNetDenoiser {
     fun isModelInstalled(context: android.content.Context): Boolean =
         NafNetModelInstaller.installedModel(context) != null
 
-    fun denoise(bitmap: Bitmap, modelFile: File, threads: Int = 2) {
+    fun denoise(bitmap: Bitmap, modelFile: File, threads: Int = 2): Bitmap {
         require(!bitmap.isRecycled) { "Input bitmap is recycled." }
         require(modelFile.isFile && modelFile.length() > 1_000_000L) {
             "NAFNet model is not installed."
@@ -127,10 +127,10 @@ object NafNetDenoiser {
                     }
                 }
 
-                val canvas = android.graphics.Canvas(bitmap)
-                canvas.drawBitmap(output, 0f, 0f, null)
-            } finally {
+                return output
+            } catch (error: Throwable) {
                 output.recycle()
+                throw error
             }
         } finally {
             session.close()
