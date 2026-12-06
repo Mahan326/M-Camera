@@ -1,48 +1,32 @@
 # Offline AI model runtime
 
-M-Camera 0.4.6 adds the ONNX Runtime Android library and a small Kotlin wrapper.
+M-Camera 0.4.7 adds a verified NAFNet SIDD model installer and a tiled ONNX inference adapter.
 
-## Current scope
+## Model source and integrity
 
-- Load an ONNX model from app-private storage or from `app/src/main/assets/models/`.
-- Create float input tensors with explicit dimensions.
-- Open an inference session and run it using ONNX Runtime's Java API.
-- Keep the runtime independent from a particular image model.
+- Model: NAFNet SIDD width-32, trained for smartphone image denoising.
+- Package: `denoise-nafnet.dtmodel` from the darktable-ai `nightly-5.7.0` release.
+- Package size: 108,413,592 bytes.
+- SHA-256: `a21b7ae98a71d0faa7b033414f242fe4fcff1c831ddc2bc7d5624ba10ebc17a6`.
+- The package is downloaded only after the user selects the model download item in Camera settings.
+- The archive is checked by exact size and SHA-256 before extraction; installation uses a staging directory and only activates after both `model.onnx` and `config.json` are present.
+- The model is stored in app-private storage. Network access is needed only for initial download; inference itself is offline.
 
-This is an inference foundation, not an image-enhancement feature by itself. No neural model is bundled yet, and the camera pipeline does not call this runtime yet.
+## ONNX contract
 
-## Basic integration
+- Input name: `input`; float32 NCHW `[1, 3, 768, 768]`.
+- Output name: `output`; float32 NCHW `[1, 3, 768, 768]`.
+- RGB values normalized to [0, 1].
+- Static tile size: 768; overlap: 64; only the central tile region is stitched into the output.
+- Edge padding uses reflection, matching the upstream model demo.
 
-```kotlin
-val session = OnnxModelRuntime.openBundledSession(
-    context = context,
-    assetName = "your-model.onnx",
-    intraOpThreads = 2
-)
+## Runtime behavior
 
-val input = OnnxModelRuntime.createFloatTensor(
-    data = inputFloats,
-    shape = longArrayOf(1, 3, inputHeight.toLong(), inputWidth.toLong())
-)
+- ONNX Runtime Android is used with CPU as the portable baseline.
+- The camera flow uses NAFNet only when the model is installed and the captured image is at most 12 MP, limiting peak memory use. Larger captures retain the standard processing path.
+- The original JPEG is saved separately before enhancement.
+- NNAPI is not enabled by default because ONNX Runtime documents provider performance as model- and device-specific; CPU remains the compatibility baseline.
 
-try {
-    session.run(mapOf(session.inputNames.first() to input)).use { result ->
-        // Decode the output according to the selected model's documented layout.
-    }
-} finally {
-    input.close()
-    session.close()
-}
-```
+## Important validation status
 
-The example tensor shape is only illustrative. A real model adapter must use the exact input names, dimensions, color order, normalization, tiling strategy, and output layout required by its model.
-
-## Next steps
-
-1. Select a permissively licensed image restoration model with a verified ONNX export.
-2. Record its license, source, input/output tensor contract, and model size.
-3. Add a small test image and a model-specific adapter.
-4. Benchmark CPU inference and memory usage before enabling any accelerator.
-5. Compare the same model with ncnn on representative low-, mid-, and high-tier Android devices.
-
-The app should continue to work without a model installed; the current OpenCV/native path remains separate.
+This is an experimental first integration. A successful Android build verifies compilation, not visual quality or runtime compatibility on every phone. The model still needs on-device comparison using real camera photos, especially on low-memory devices. No super-resolution is claimed: this model performs denoising only.
