@@ -511,25 +511,30 @@ class MainActivity : ComponentActivity() {
 
                     // Keep the untouched camera JPEG as a separate gallery file.
                     saveToGallery(bitmap, "Original")
+                    val sourceBitmap = bitmap ?: throw IllegalStateException("Captured bitmap is unavailable.")
                     val aiModel = NafNetModelInstaller.installedModel(this@MainActivity)
                     val useNafNet = aiModel != null &&
                         capturedWidth.toLong() * capturedHeight.toLong() <= 12_000_000L
-                    val success = if (useNafNet) {
+                    val processedBitmap = if (useNafNet) {
                         runOnUiThread { processingStatus.text = "NAFNET AI DENOISING" }
-                        NafNetDenoiser.denoise(bitmap, aiModel!!)
-                        true
+                        NafNetDenoiser.denoise(sourceBitmap, aiModel!!)
                     } else {
                         if (aiModel != null) {
                             runOnUiThread { processingStatus.text = "STANDARD PROCESSING • IMAGE TOO LARGE FOR AI MEMORY LIMIT" }
                         }
-                        ImageEnhancementEngine.process(bitmap, this@MainActivity)
+                        val success = ImageEnhancementEngine.process(sourceBitmap, this@MainActivity)
+                        if (!success) throw IllegalStateException("Enhancement engine failed; original photo was preserved")
+                        sourceBitmap
                     }
-                    if (!success) throw IllegalStateException("Enhancement engine failed; original photo was preserved")
-                    saveToGallery(bitmap, "Enhanced")
+                    if (processedBitmap !== sourceBitmap) {
+                        sourceBitmap.recycle()
+                        bitmap = processedBitmap
+                    }
+                    saveToGallery(processedBitmap, "Enhanced")
 
                     val elapsed = (SystemClock.elapsedRealtime() - processingStartedAt).coerceAtLeast(0L) / 1000.0
                     val finalPreview = android.graphics.Bitmap.createScaledBitmap(
-                        bitmap,
+                        bitmap ?: throw IllegalStateException("Processed bitmap is unavailable."),
                         previewBitmap.width,
                         previewBitmap.height,
                         true
