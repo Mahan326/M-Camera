@@ -462,7 +462,7 @@ class MainActivity : ComponentActivity() {
 
                     // Keep the untouched camera JPEG as a separate gallery file.
                     saveToGallery(bitmap, "Original")
-                    val success = ImageEnhancementEngine.process(bitmap)
+                    val success = ImageEnhancementEngine.process(bitmap, this@MainActivity)
                     if (!success) throw IllegalStateException("Enhancement engine failed; original photo was preserved")
                     saveToGallery(bitmap, "Enhanced")
 
