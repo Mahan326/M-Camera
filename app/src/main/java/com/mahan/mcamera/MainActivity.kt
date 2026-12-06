@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity() {
         zoomValue = findViewById(R.id.zoomValue)
         exposureSeek = findViewById(R.id.exposureSeek)
         exposureValue = findViewById(R.id.exposureValue)
+        exposureSeek.visibility = View.GONE
+        exposureValue.visibility = View.GONE
         resolutionSpinner = findViewById(R.id.resolutionSpinner)
         cameraExecutor = Executors.newSingleThreadExecutor()
 
