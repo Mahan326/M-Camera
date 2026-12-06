@@ -1,5 +1,6 @@
 package com.mahan.mcamera
 
+import android.content.Context
 import android.graphics.Bitmap
 import org.opencv.android.OpenCVLoader
 import org.opencv.android.Utils
@@ -10,9 +11,8 @@ import org.opencv.imgproc.Imgproc
 import org.opencv.photo.Photo
 
 /**
- * Offline photographic enhancement pipeline.
- * Tiles are read from the immutable source with enough overlap for the
- * denoiser's search window; only each tile's central region is copied out.
+ * Offline enhancement pipeline. Processing parameters are selected at runtime
+ * from the device's memory class, low-RAM flag and currently available memory.
  */
 object ImageEnhancementEngine {
     @Volatile private var initialized = false
@@ -24,15 +24,16 @@ object ImageEnhancementEngine {
         return initialized
     }
 
-    fun process(bitmap: Bitmap): Boolean {
+    fun process(bitmap: Bitmap, context: Context): Boolean {
+        val profile = DevicePerformanceProfile.detect(context)
         if (!ensureOpenCv()) return NativeImageProcessor.enhanceBitmap(bitmap)
         val source = Mat()
         val output = Mat()
         try {
             Utils.bitmapToMat(bitmap, source)
             source.copyTo(output)
-            val tileCore = 640
-            val overlap = 112
+            val tileCore = profile.tileCore
+            val overlap = profile.overlap
             var y = 0
             while (y < source.rows()) {
                 val coreHeight = minOf(tileCore, source.rows() - y)
@@ -51,11 +52,19 @@ object ImageEnhancementEngine {
                     val rgba = Mat()
                     try {
                         Imgproc.cvtColor(patch, rgb, Imgproc.COLOR_RGBA2RGB)
-                        // Stronger chroma/luma denoising for low-light JPEGs.
-                        Photo.fastNlMeansDenoisingColored(rgb, denoised, 4.5f, 4.0f, 7, 21)
-                        // Multi-scale restrained detail recovery; avoids aggressive halos.
-                        Imgproc.GaussianBlur(denoised, smooth, org.opencv.core.Size(0.0, 0.0), 1.15)
-                        Core.addWeighted(denoised, 1.18, smooth, -0.18, 0.0, detail)
+                        Photo.fastNlMeansDenoisingColored(
+                            rgb, denoised,
+                            profile.lumaDenoise, profile.chromaDenoise, 7, 21
+                        )
+                        Imgproc.GaussianBlur(
+                            denoised, smooth, org.opencv.core.Size(0.0, 0.0),
+                            profile.sharpenRadius
+                        )
+                        Core.addWeighted(
+                            denoised, profile.detailAmount,
+                            smooth, 1.0 - profile.detailAmount,
+                            0.0, detail
+                        )
                         Imgproc.cvtColor(detail, rgba, Imgproc.COLOR_RGB2RGBA)
                         val core = rgba.submat(Rect(x - left, y - top, coreWidth, coreHeight))
                         val destination = output.submat(Rect(x, y, coreWidth, coreHeight))
