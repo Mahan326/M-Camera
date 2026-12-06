@@ -8,11 +8,14 @@ import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.Rect
 import org.opencv.imgproc.Imgproc
-import org.opencv.photo.Photo
 
 /**
- * Offline enhancement pipeline. Processing parameters are selected at runtime
- * from the device's memory class, low-RAM flag and currently available memory.
+ * Fast offline detail enhancement.
+ *
+ * The previous per-tile Non-Local Means denoiser was too computationally
+ * expensive for high-resolution photos on mobile CPUs. This pipeline uses
+ * bounded-memory Gaussian detail enhancement instead. It does not claim
+ * neural super-resolution or multi-frame denoising.
  */
 object ImageEnhancementEngine {
     @Volatile private var initialized = false
@@ -32,8 +35,9 @@ object ImageEnhancementEngine {
         try {
             Utils.bitmapToMat(bitmap, source)
             source.copyTo(output)
-            val tileCore = profile.tileCore
-            val overlap = profile.overlap
+
+            val tileCore = profile.tileCore.coerceIn(384, 768)
+            val overlap = 16
             var y = 0
             while (y < source.rows()) {
                 val coreHeight = minOf(tileCore, source.rows() - y)
@@ -45,28 +49,19 @@ object ImageEnhancementEngine {
                     val right = minOf(source.cols(), x + coreWidth + overlap)
                     val bottom = minOf(source.rows(), y + coreHeight + overlap)
                     val patch = source.submat(Rect(left, top, right - left, bottom - top))
-                    val rgb = Mat()
-                    val denoised = Mat()
-                    val smooth = Mat()
+                    val blurred = Mat()
                     val detail = Mat()
-                    val rgba = Mat()
                     try {
-                        Imgproc.cvtColor(patch, rgb, Imgproc.COLOR_RGBA2RGB)
-                        Photo.fastNlMeansDenoisingColored(
-                            rgb, denoised,
-                            profile.lumaDenoise, profile.chromaDenoise, 7, 21
-                        )
                         Imgproc.GaussianBlur(
-                            denoised, smooth, org.opencv.core.Size(0.0, 0.0),
+                            patch, blurred, org.opencv.core.Size(0.0, 0.0),
                             profile.sharpenRadius
                         )
                         Core.addWeighted(
-                            denoised, profile.detailAmount,
-                            smooth, 1.0 - profile.detailAmount,
+                            patch, profile.detailAmount,
+                            blurred, 1.0 - profile.detailAmount,
                             0.0, detail
                         )
-                        Imgproc.cvtColor(detail, rgba, Imgproc.COLOR_RGB2RGBA)
-                        val core = rgba.submat(Rect(x - left, y - top, coreWidth, coreHeight))
+                        val core = detail.submat(Rect(x - left, y - top, coreWidth, coreHeight))
                         val destination = output.submat(Rect(x, y, coreWidth, coreHeight))
                         try { core.copyTo(destination) } finally {
                             core.release()
@@ -74,11 +69,8 @@ object ImageEnhancementEngine {
                         }
                     } finally {
                         patch.release()
-                        rgb.release()
-                        denoised.release()
-                        smooth.release()
+                        blurred.release()
                         detail.release()
-                        rgba.release()
                     }
                     x += coreWidth
                 }
