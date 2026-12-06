@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private var videoCapture: VideoCapture<Recorder>? = null
     private var activeRecording: Recording? = null
     private var videoMode = false
+    private var proMode = false
     private var camera: Camera? = null
     private var maxZoom = 1f
     private var exposureMin = 0
@@ -115,16 +116,23 @@ class MainActivity : ComponentActivity() {
         }
         findViewById<TextView>(R.id.modePro).setOnClickListener {
             selectMode(it)
+            proMode = true
             videoMode = false
             if (camera != null) bindCameraUseCases()
             captureButton.text = "●"
-            statusText.text = "PRO • EXPOSURE COMPENSATION"
+            exposureSeek.visibility = View.VISIBLE
+            exposureValue.visibility = View.VISIBLE
+            statusText.text = "PRO • MANUAL EXPOSURE"
             exposureSeek.isEnabled = exposureMax > exposureMin
         }
         findViewById<View>(R.id.modeVideo).setOnClickListener {
             try {
                 activeRecording?.stop()
                 selectMode(it)
+                proMode = false
+                exposureSeek.visibility = View.GONE
+                exposureValue.visibility = View.GONE
+                resetAutoExposure()
                 videoMode = true
                 captureButton.text = "●"
                 captureButton.isEnabled = true
@@ -140,6 +148,10 @@ class MainActivity : ComponentActivity() {
             try {
                 activeRecording?.stop()
                 selectMode(it)
+                proMode = false
+                exposureSeek.visibility = View.GONE
+                exposureValue.visibility = View.GONE
+                resetAutoExposure()
                 videoMode = false
                 captureButton.text = "●"
                 captureButton.isEnabled = true
@@ -152,6 +164,10 @@ class MainActivity : ComponentActivity() {
         }
         findViewById<TextView>(R.id.modePortrait).setOnClickListener {
             selectMode(it)
+            proMode = false
+            exposureSeek.visibility = View.GONE
+            exposureValue.visibility = View.GONE
+            resetAutoExposure()
             videoMode = false
             if (camera != null) bindCameraUseCases()
             captureButton.text = "●"
@@ -199,6 +215,14 @@ class MainActivity : ComponentActivity() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
         ) startCamera() else cameraPermission.launch(Manifest.permission.CAMERA)
+    }
+
+    private fun resetAutoExposure() {
+        val state = camera?.cameraInfo?.exposureState
+        if (state?.isExposureCompensationSupported == true && state.exposureCompensationIndex != 0) {
+            camera?.cameraControl?.setExposureCompensationIndex(0)
+        }
+        exposureValue.text = "AUTO"
     }
 
     private fun selectMode(view: View) {
@@ -293,16 +317,18 @@ class MainActivity : ComponentActivity() {
             exposureMax = exposure.exposureCompensationRange.upper
             exposureSeek.max = exposureMax - exposureMin
             exposureSeek.progress = (exposure.exposureCompensationIndex - exposureMin).coerceIn(0, exposureSeek.max)
-            exposureSeek.isEnabled = exposureMax > exposureMin
-            exposureValue.text = "0.0 EV"
+            exposureSeek.isEnabled = proMode && exposureMax > exposureMin
+            exposureValue.text = if (proMode) "0.0 EV" else "AUTO"
         } else {
             exposureMin = 0
             exposureMax = 0
             exposureSeek.max = 0
             exposureSeek.isEnabled = false
-            exposureValue.text = "Not supported"
+            exposureValue.text = if (proMode) "Not supported" else "AUTO"
         }
-        statusText.text = if (videoMode) "VIDEO • READY" else "PHOTO • AUTO EXPOSURE"
+        exposureSeek.visibility = if (proMode) View.VISIBLE else View.GONE
+        exposureValue.visibility = if (proMode) View.VISIBLE else View.GONE
+        statusText.text = if (videoMode) "VIDEO • READY" else if (proMode) "PRO • MANUAL EXPOSURE" else "PHOTO • AUTO EXPOSURE"
         findViewById<TextView>(R.id.resolutionLabel).text = String.format(Locale.US, "%.1fMP", targetSize.width.toLong() * targetSize.height / 1_000_000.0)
     }
 
