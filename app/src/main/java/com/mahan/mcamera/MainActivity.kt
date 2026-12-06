@@ -449,12 +449,12 @@ class MainActivity : ComponentActivity() {
                         (capturedHeight * scale).toInt().coerceAtLeast(1),
                         true
                     )
+                    processingStartedAt = SystemClock.elapsedRealtime()
                     runOnUiThread {
                         processingImage.setImageBitmap(previewBitmap)
                         processingStatus.text = "ORIGINAL CAPTURED • ENHANCING"
                         processingTimer.text = "0.0 s"
                         processingOverlay.visibility = View.VISIBLE
-                        processingStartedAt = SystemClock.elapsedRealtime()
                         uiHandler.removeCallbacks(processingTicker)
                         uiHandler.post(processingTicker)
                         statusText.text = "PROCESSING PHOTO"
