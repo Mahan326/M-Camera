@@ -18,6 +18,8 @@ object OnnxModelRuntime {
     @Volatile
     private var ortEnvironment: OrtEnvironment? = null
 
+    internal fun environmentForAdapter(): OrtEnvironment = environment()
+
     private fun environment(): OrtEnvironment {
         ortEnvironment?.let { return it }
         return synchronized(this) {
