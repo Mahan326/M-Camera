@@ -234,14 +234,23 @@ class MainActivity : ComponentActivity() {
                 catch (_: Exception) { false }
             }
             val map = backInfo?.let { Camera2CameraInfo.from(it).getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) }
-            supportedJpegSizes = (map?.getOutputSizes(ImageFormat.JPEG)?.toList() ?: emptyList())
+            val allSizes = (map?.getOutputSizes(ImageFormat.JPEG)?.toList() ?: emptyList())
                 .filter { it.width > 0 && it.height > 0 }
                 .distinctBy { it.width.toLong() * it.height }
                 .sortedByDescending { it.width.toLong() * it.height }
-            if (supportedJpegSizes.isEmpty()) supportedJpegSizes = listOf(Size(3264, 2448))
-            val labels = supportedJpegSizes.map { size ->
+            if (allSizes.isEmpty()) {
+                supportedJpegSizes = listOf(Size(3264, 2448))
+            } else {
+                fun closestMp(target: Double): Size = allSizes.minBy { size ->
+                    kotlin.math.abs(size.width.toLong() * size.height / 1_000_000.0 - target)
+                }
+                supportedJpegSizes = listOf(allSizes.first(), closestMp(24.0), closestMp(12.0), closestMp(8.0))
+                    .distinctBy { it.width.toLong() * it.height }
+            }
+            val labels = supportedJpegSizes.mapIndexed { index, size ->
                 val mp = size.width.toLong() * size.height / 1_000_000.0
-                String.format(Locale.US, "%.1f MP  (%d×%d)", mp, size.width, size.height)
+                val prefix = when (index) { 0 -> "MAX"; else -> "Closest to ${listOf(0, 24, 12, 8)[index]} MP" }
+                String.format(Locale.US, "%s • %.1f MP (%d×%d)", prefix, mp, size.width, size.height)
             }
             resolutionSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
             selectedResolution = 0
@@ -367,11 +376,15 @@ class MainActivity : ComponentActivity() {
                     val bitmap = BitmapFactory.decodeFile(tempFile.absolutePath)
                         ?: throw IllegalStateException("Could not decode captured image")
                     NativeImageProcessor.enhanceBitmap(bitmap)
+                    val capturedWidth = bitmap.width
+                    val capturedHeight = bitmap.height
+                    val capturedMp = capturedWidth.toLong() * capturedHeight / 1_000_000.0
                     saveToGallery(bitmap)
                     bitmap.recycle()
                     tempFile.delete()
                     runOnUiThread {
-                        statusText.text = "PHOTO SAVED"
+                        statusText.text = String.format(Locale.US, "PHOTO SAVED • %.1f MP (%d×%d)", capturedMp, capturedWidth, capturedHeight)
+                        findViewById<TextView>(R.id.resolutionLabel).text = String.format(Locale.US, "%.1fMP", capturedMp)
                         captureButton.isEnabled = true
                         Toast.makeText(this@MainActivity, "Saved to Pictures/M-Camera", Toast.LENGTH_SHORT).show()
                     }
