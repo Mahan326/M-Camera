@@ -91,7 +91,7 @@ object NafNetModelInstaller {
                 var entry = zip.nextEntry
                 while (entry != null) {
                     if (!entry.isDirectory) {
-                        val normalized = entry.name.replace('\\\\', '/')
+                        val normalized = entry.name.replace('\\', '/')
                         val segments = normalized.split('/')
                         require(segments.none { it == ".." || it.isEmpty() }) {
                             "Unsafe path in model archive."
