@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
                 resetAutoExposure()
                 videoMode = true
                 captureButton.text = "●"
+                captureButton.setBackgroundResource(R.drawable.bg_shutter)
                 captureButton.contentDescription = "Start video recording"
                 captureButton.setTextColor(android.graphics.Color.WHITE)
                 captureButton.isEnabled = true
@@ -384,7 +385,8 @@ class MainActivity : ComponentActivity() {
                         statusText.text = "● REC  00:00"
                         uiHandler.removeCallbacks(recordingTicker)
                         uiHandler.post(recordingTicker)
-                        captureButton.text = "■"
+                        captureButton.text = ""
+                        captureButton.setBackgroundResource(R.drawable.bg_shutter_recording)
                         captureButton.contentDescription = "Stop video recording"
                         captureButton.setTextColor(android.graphics.Color.RED)
                     }
@@ -395,6 +397,7 @@ class MainActivity : ComponentActivity() {
                         captureButton.isEnabled = true
                         statusText.text = if (event.hasError()) "VIDEO ERROR" else "VIDEO SAVED"
                         captureButton.text = "●"
+                        captureButton.setBackgroundResource(R.drawable.bg_shutter)
                         captureButton.contentDescription = "Start video recording"
                         captureButton.setTextColor(android.graphics.Color.WHITE)
                         if (event.hasError()) Toast.makeText(this, "Video error: " + event.error, Toast.LENGTH_LONG).show()
