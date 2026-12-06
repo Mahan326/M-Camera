@@ -8,6 +8,11 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.graphics.ImageFormat
+import android.hardware.camera2.CameraCharacteristics
+import androidx.camera.camera2.interop.Camera2CameraInfo
 import android.provider.MediaStore
 import android.view.MotionEvent
 import android.widget.*
@@ -52,6 +57,19 @@ class MainActivity : ComponentActivity() {
     private var torchEnabled = false
     private var jpegQuality = 97
     private var showGrid = false
+    private var recordingStartedAt = 0L
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var activeModeView: TextView? = null
+    private var supportedJpegSizes: List<Size> = emptyList()
+    private val recordingTicker = object : Runnable {
+        override fun run() {
+            if (activeRecording != null && recordingStartedAt > 0L) {
+                val seconds = ((System.currentTimeMillis() - recordingStartedAt) / 1000L).coerceAtLeast(0L)
+                statusText.text = "● REC  " + String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60)
+                uiHandler.postDelayed(this, 500L)
+            }
+        }
+    }
 
     private val cameraPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -74,15 +92,13 @@ class MainActivity : ComponentActivity() {
         resolutionSpinner = findViewById(R.id.resolutionSpinner)
         cameraExecutor = Executors.newSingleThreadExecutor()
 
-        val choices = listOf("MAX • supported", "24 MP • if supported", "12 MP • if supported", "8 MP")
-        resolutionSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, choices)
+        resolutionSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Detecting camera sizes…"))
         resolutionSpinner.setSelection(0)
         resolutionSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
-                val next = when (position) { 1 -> 24; 2 -> 12; 3 -> 8; else -> 0 }
-                if (next != selectedResolution) {
-                    selectedResolution = next
+                if (supportedJpegSizes.isNotEmpty() && position in supportedJpegSizes.indices) {
+                    selectedResolution = position
                     if (camera != null) bindCameraUseCases()
                 }
             }
@@ -97,18 +113,23 @@ class MainActivity : ComponentActivity() {
             camera?.cameraControl?.enableTorch(torchEnabled)
             (it as TextView).text = if (torchEnabled) "⚡ ON" else "ϟ"
         }
-        findViewById<View>(R.id.modePro).setOnClickListener {
-            statusText.text = "PRO • EXPOSURE CONTROLS ACTIVE"
-            exposureSeek.isEnabled = true
+        findViewById<TextView>(R.id.modePro).setOnClickListener {
+            selectMode(it)
+            videoMode = false
+            if (camera != null) bindCameraUseCases()
+            captureButton.text = "●"
+            statusText.text = "PRO • EXPOSURE COMPENSATION"
+            exposureSeek.isEnabled = exposureMax > exposureMin
         }
         findViewById<View>(R.id.modeVideo).setOnClickListener {
             try {
                 activeRecording?.stop()
+                selectMode(it)
                 videoMode = true
-                captureButton.text = "● REC"
+                captureButton.text = "●"
                 captureButton.isEnabled = true
                 bindCameraUseCases()
-                statusText.text = "VIDEO MODE • READY"
+                statusText.text = "VIDEO • READY TO RECORD"
             } catch (error: Exception) {
                 videoMode = false
                 statusText.text = "VIDEO MODE ERROR"
@@ -118,19 +139,24 @@ class MainActivity : ComponentActivity() {
         findViewById<View>(R.id.modePhoto).setOnClickListener {
             try {
                 activeRecording?.stop()
+                selectMode(it)
                 videoMode = false
-                captureButton.text = ""
+                captureButton.text = "●"
                 captureButton.isEnabled = true
                 bindCameraUseCases()
-                statusText.text = "PHOTO MODE • AUTO EXPOSURE"
+                statusText.text = "PHOTO • AUTO EXPOSURE"
             } catch (error: Exception) {
                 statusText.text = "PHOTO MODE ERROR"
                 Toast.makeText(this, error.localizedMessage ?: "Cannot switch to photo", Toast.LENGTH_LONG).show()
             }
         }
-        findViewById<View>(R.id.modePortrait).setOnClickListener {
-            statusText.text = "PORTRAIT • DEPTH EFFECT UNAVAILABLE"
-            Toast.makeText(this, "Portrait depth processing is not implemented yet.", Toast.LENGTH_SHORT).show()
+        findViewById<TextView>(R.id.modePortrait).setOnClickListener {
+            selectMode(it)
+            videoMode = false
+            if (camera != null) bindCameraUseCases()
+            captureButton.text = "●"
+            statusText.text = "PORTRAIT • DEPTH EFFECT NOT AVAILABLE YET"
+            Toast.makeText(this, "Portrait depth effect is not implemented yet.", Toast.LENGTH_SHORT).show()
         }
         zoomSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -173,6 +199,17 @@ class MainActivity : ComponentActivity() {
         ) startCamera() else cameraPermission.launch(Manifest.permission.CAMERA)
     }
 
+    private fun selectMode(view: View) {
+        val ids = listOf(R.id.modePro, R.id.modeVideo, R.id.modePhoto, R.id.modePortrait)
+        ids.forEach { id ->
+            val item = findViewById<TextView>(id)
+            item.setBackgroundResource(if (item.id == view.id) R.drawable.bg_mode_selected else android.R.color.transparent)
+            item.setTextColor(if (item.id == view.id) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+            item.setTypeface(null, if (item.id == view.id) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        }
+        activeModeView = view as? TextView
+    }
+
     private fun startCamera() {
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
@@ -191,14 +228,29 @@ class MainActivity : ComponentActivity() {
         val preview = Preview.Builder().build().also {
             it.setSurfaceProvider(previewView.surfaceProvider)
         }
-        val selectorBuilder = ResolutionSelector.Builder()
-        when (selectedResolution) {
-            24 -> selectorBuilder.setResolutionStrategy(ResolutionStrategy(Size(6000, 4000), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
-            12 -> selectorBuilder.setResolutionStrategy(ResolutionStrategy(Size(4000, 3000), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
-            8 -> selectorBuilder.setResolutionStrategy(ResolutionStrategy(Size(3264, 2448), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
-            else -> selectorBuilder.setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+        if (supportedJpegSizes.isEmpty()) {
+            val backInfo = provider.availableCameraInfos.firstOrNull { info ->
+                try { Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK }
+                catch (_: Exception) { false }
+            }
+            val map = backInfo?.let { Camera2CameraInfo.from(it).getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) }
+            supportedJpegSizes = (map?.getOutputSizes(ImageFormat.JPEG)?.toList() ?: emptyList())
+                .filter { it.width > 0 && it.height > 0 }
+                .distinctBy { it.width.toLong() * it.height }
+                .sortedByDescending { it.width.toLong() * it.height }
+            if (supportedJpegSizes.isEmpty()) supportedJpegSizes = listOf(Size(3264, 2448))
+            val labels = supportedJpegSizes.map { size ->
+                val mp = size.width.toLong() * size.height / 1_000_000.0
+                String.format(Locale.US, "%.1f MP  (%d×%d)", mp, size.width, size.height)
+            }
+            resolutionSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+            selectedResolution = 0
+            resolutionSpinner.setSelection(0)
         }
-        val selector = selectorBuilder.build()
+        val targetSize = supportedJpegSizes[selectedResolution.coerceIn(0, supportedJpegSizes.lastIndex)]
+        val selector = ResolutionSelector.Builder()
+            .setResolutionStrategy(ResolutionStrategy(targetSize, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+            .build()
         provider.unbindAll()
         if (videoMode) {
             imageCapture = null
@@ -239,7 +291,8 @@ class MainActivity : ComponentActivity() {
             exposureSeek.isEnabled = false
             exposureValue.text = "Not supported"
         }
-        statusText.text = "CAMERA ACTIVE"
+        statusText.text = if (videoMode) "VIDEO • READY" else "PHOTO • AUTO EXPOSURE"
+        findViewById<TextView>(R.id.resolutionLabel).text = String.format(Locale.US, "%.1fMP", targetSize.width.toLong() * targetSize.height / 1_000_000.0)
     }
 
     private fun showSettings() {
@@ -281,8 +334,16 @@ class MainActivity : ComponentActivity() {
         activeRecording = capture.output.prepareRecording(this, output)
             .start(ContextCompat.getMainExecutor(this)) { event ->
                 when (event) {
-                    is VideoRecordEvent.Start -> statusText.text = "RECORDING"
+                    is VideoRecordEvent.Start -> {
+                        recordingStartedAt = System.currentTimeMillis()
+                        statusText.text = "● REC  00:00"
+                        uiHandler.removeCallbacks(recordingTicker)
+                        uiHandler.post(recordingTicker)
+                        captureButton.text = "■"
+                    }
                     is VideoRecordEvent.Finalize -> {
+                        uiHandler.removeCallbacks(recordingTicker)
+                        recordingStartedAt = 0L
                         activeRecording = null
                         captureButton.isEnabled = true
                         statusText.text = if (event.hasError()) "VIDEO ERROR" else "VIDEO SAVED"
@@ -398,6 +459,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         activeRecording?.stop()
+        uiHandler.removeCallbacks(recordingTicker)
         super.onDestroy()
         cameraExecutor.shutdown()
     }
