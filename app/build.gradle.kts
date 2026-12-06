@@ -12,8 +12,8 @@ android {
         applicationId = "com.mahan.mcamera"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.3.4"
+        versionCode = 11
+        versionName = "0.4.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -52,4 +52,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraX")
     implementation("androidx.camera:camera-view:$cameraX")
     implementation("androidx.camera:camera-video:$cameraX")
+    // OpenCV native image-processing engine (bundles ARM native libraries in the APK).
+    implementation("org.opencv:opencv:4.10.0")
 }

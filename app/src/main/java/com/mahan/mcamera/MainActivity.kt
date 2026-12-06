@@ -122,6 +122,8 @@ class MainActivity : ComponentActivity() {
             videoMode = false
             if (camera != null) bindCameraUseCases()
             captureButton.text = "●"
+            captureButton.contentDescription = "Take photo"
+            captureButton.setTextColor(android.graphics.Color.WHITE)
             exposureSeek.visibility = View.VISIBLE
             exposureValue.visibility = View.VISIBLE
             statusText.text = "PRO • MANUAL EXPOSURE"
@@ -137,6 +139,8 @@ class MainActivity : ComponentActivity() {
                 resetAutoExposure()
                 videoMode = true
                 captureButton.text = "●"
+                captureButton.contentDescription = "Start video recording"
+                captureButton.setTextColor(android.graphics.Color.WHITE)
                 captureButton.isEnabled = true
                 bindCameraUseCases()
                 statusText.text = "VIDEO • READY TO RECORD"
@@ -156,6 +160,8 @@ class MainActivity : ComponentActivity() {
                 resetAutoExposure()
                 videoMode = false
                 captureButton.text = "●"
+                captureButton.contentDescription = if (videoMode) "Start video recording" else "Take photo"
+                captureButton.setTextColor(android.graphics.Color.WHITE)
                 captureButton.isEnabled = true
                 bindCameraUseCases()
                 statusText.text = "PHOTO • AUTO EXPOSURE"
@@ -379,6 +385,8 @@ class MainActivity : ComponentActivity() {
                         uiHandler.removeCallbacks(recordingTicker)
                         uiHandler.post(recordingTicker)
                         captureButton.text = "■"
+                        captureButton.contentDescription = "Stop video recording"
+                        captureButton.setTextColor(android.graphics.Color.RED)
                     }
                     is VideoRecordEvent.Finalize -> {
                         uiHandler.removeCallbacks(recordingTicker)
@@ -387,6 +395,8 @@ class MainActivity : ComponentActivity() {
                         captureButton.isEnabled = true
                         statusText.text = if (event.hasError()) "VIDEO ERROR" else "VIDEO SAVED"
                         captureButton.text = "●"
+                        captureButton.contentDescription = "Start video recording"
+                        captureButton.setTextColor(android.graphics.Color.WHITE)
                         if (event.hasError()) Toast.makeText(this, "Video error: " + event.error, Toast.LENGTH_LONG).show()
                         else Toast.makeText(this, "Saved to Movies/M-Camera", Toast.LENGTH_SHORT).show()
                     }
@@ -405,7 +415,7 @@ class MainActivity : ComponentActivity() {
                 try {
                     val bitmap = BitmapFactory.decodeFile(tempFile.absolutePath)
                         ?: throw IllegalStateException("Could not decode captured image")
-                    NativeImageProcessor.enhanceBitmap(bitmap)
+                    ImageEnhancementEngine.process(bitmap)
                     val capturedWidth = bitmap.width
                     val capturedHeight = bitmap.height
                     val capturedMp = capturedWidth.toLong() * capturedHeight / 1_000_000.0
