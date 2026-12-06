@@ -12,8 +12,8 @@ android {
         applicationId = "com.mahan.mcamera"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.4.4"
+        versionCode = 16
+        versionName = "0.4.5"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
